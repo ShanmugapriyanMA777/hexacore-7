@@ -26,9 +26,9 @@ export const aiService = {
     // Simulate network delay
     await new Promise(resolve => setTimeout(resolve, 800));
 
-    const activeUser = db.getProfileById(userId);
-    const tasks = db.getTasks().filter(t => t.assignee_id === userId);
-    const projects = db.getProjects();
+    const activeUser = await db.getProfileById(userId);
+    const tasks = (await db.getTasks()).filter(t => t.assignee_id === userId);
+    const projects = await db.getProjects();
 
     const lowPrompt = prompt.toLowerCase();
 
@@ -71,7 +71,7 @@ ${projSummary}
       }
 
       case 'assignment_guide': {
-        const assignments = db.getAssignments();
+        const assignments = await db.getAssignments();
         const mainAssign = assignments[0];
         
         if (lowPrompt.includes('explain') || lowPrompt.includes('help') || !mainAssign) {

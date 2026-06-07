@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { aiService } from '@/lib/ai';
-import { Task, db } from '@/lib/db';
+import { Task, db, ChatMessage } from '@/lib/db';
 import { 
   LayoutDashboard, Layers, BookOpen, FolderGit, Calendar, 
   GitBranch, MessageSquare, BarChart3, Bot, Shield, User,
@@ -46,6 +46,7 @@ export default function DashboardPage() {
   // Chat States
   const [activeChannelId, setActiveChannelId] = useState('chan-engineering');
   const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [selectedEmojiMsgId, setSelectedEmojiMsgId] = useState<string | null>(null);
 
   // Classroom States
@@ -71,7 +72,6 @@ export default function DashboardPage() {
   const [aiInput, setAiInput] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
 
-  // Keyboard shortcut listener
   useEffect(() => {
     setMounted(true);
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -83,6 +83,14 @@ export default function DashboardPage() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    const loadMsgs = async () => {
+      const msgs = await db.getMessages(activeChannelId);
+      setChatMessages(msgs);
+    };
+    loadMsgs();
+  }, [activeChannelId, currentUser]);
 
   if (!mounted) return null;
 
@@ -106,11 +114,19 @@ export default function DashboardPage() {
     confetti({ particleCount: 30, spread: 60, origin: { y: 0.8 } });
   };
 
-  const handleSendChatMessage = (e: React.FormEvent) => {
+  const handleSendChatMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-    sendMessage(activeChannelId, chatInput);
+    await sendMessage(activeChannelId, chatInput);
     setChatInput('');
+    const msgs = await db.getMessages(activeChannelId);
+    setChatMessages(msgs);
+  };
+
+  const handleChatReaction = async (messageId: string, emoji: string) => {
+    await addReaction(messageId, emoji);
+    const msgs = await db.getMessages(activeChannelId);
+    setChatMessages(msgs);
   };
 
   const handleSendAiMessage = async (e: React.FormEvent) => {
@@ -1101,55 +1117,51 @@ export default function DashboardPage() {
 
                 {/* Message Log */}
                 <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                  {(() => {
-                    const cmsgs = db.getMessages(activeChannelId);
-                    
-                    return cmsgs.map(msg => (
-                      <div key={msg.id} className="flex items-start gap-3 relative group">
-                        <img src={msg.sender_avatar} className="w-8 h-8 rounded-full object-cover border" />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-baseline gap-2">
-                            <span className="text-xs font-bold text-slate-900 dark:text-white">{msg.sender_name}</span>
-                            <span className="text-[9px] text-slate-400">{new Date(msg.created_at).toLocaleTimeString()}</span>
+                  {chatMessages.map(msg => (
+                    <div key={msg.id} className="flex items-start gap-3 relative group">
+                      <img src={msg.sender_avatar} className="w-8 h-8 rounded-full object-cover border" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">{msg.sender_name}</span>
+                          <span className="text-[9px] text-slate-400">{new Date(msg.created_at).toLocaleTimeString()}</span>
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-350 mt-1 leading-relaxed">{msg.content}</p>
+
+                        {/* Reactions panel */}
+                        {msg.reactions.length > 0 && (
+                          <div className="flex gap-1.5 mt-2">
+                            {msg.reactions.map((r, rIdx) => (
+                              <button
+                                key={rIdx}
+                                onClick={() => handleChatReaction(msg.id, r.emoji)}
+                                className={`px-1.5 py-0.5 rounded-md border text-[10px] flex items-center gap-1 transition-all ${
+                                  r.users.includes(currentUser.id)
+                                    ? 'bg-blue-500/10 border-blue-500/20 text-blue-500 font-bold'
+                                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 hover:text-slate-600'
+                                }`}
+                              >
+                                <span>{r.emoji}</span>
+                                <span>{r.count}</span>
+                              </button>
+                            ))}
                           </div>
-                          <p className="text-xs text-slate-600 dark:text-slate-350 mt-1 leading-relaxed">{msg.content}</p>
-
-                          {/* Reactions panel */}
-                          {msg.reactions.length > 0 && (
-                            <div className="flex gap-1.5 mt-2">
-                              {msg.reactions.map((r, rIdx) => (
-                                <button
-                                  key={rIdx}
-                                  onClick={() => addReaction(msg.id, r.emoji)}
-                                  className={`px-1.5 py-0.5 rounded-md border text-[10px] flex items-center gap-1 transition-all ${
-                                    r.users.includes(currentUser.id)
-                                      ? 'bg-blue-500/10 border-blue-500/20 text-blue-500 font-bold'
-                                      : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400 hover:text-slate-600'
-                                  }`}
-                                >
-                                  <span>{r.emoji}</span>
-                                  <span>{r.count}</span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Quick reaction action hover */}
-                        <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute right-0 top-0 flex gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-sm">
-                          {['👍', '🔥', '🎉', '❤️'].map(emoji => (
-                            <button
-                              key={emoji}
-                              onClick={() => addReaction(msg.id, emoji)}
-                              className="p-1 hover:bg-slate-100 dark:hover:bg-slate-850 rounded text-xs"
-                            >
-                              {emoji}
-                            </button>
-                          ))}
-                        </div>
+                        )}
                       </div>
-                    ));
-                  })()}
+
+                      {/* Quick reaction action hover */}
+                      <div className="opacity-0 group-hover:opacity-100 transition-opacity absolute right-0 top-0 flex gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-sm">
+                        {['👍', '🔥', '🎉', '❤️'].map(emoji => (
+                          <button
+                            key={emoji}
+                            onClick={() => handleChatReaction(msg.id, emoji)}
+                            className="p-1 hover:bg-slate-100 dark:hover:bg-slate-850 rounded text-xs"
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 {/* Input action Bar */}

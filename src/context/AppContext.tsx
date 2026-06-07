@@ -5,7 +5,7 @@ import { db, Profile, Task, Project, Classroom, Assignment, Submission, Meeting,
 
 interface AppContextType {
   currentUser: Profile;
-  setCurrentUserById: (id: string) => void;
+  setCurrentUserById: (id: string) => Promise<void>;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   activeView: string;
@@ -24,27 +24,27 @@ interface AppContextType {
   notifications: Notification[];
   attendance: Attendance[];
   
-  refreshData: () => void;
-  addTask: (task: Omit<Task, 'id' | 'created_at'>) => void;
-  updateTaskStatus: (id: string, status: Task['status']) => void;
-  addProject: (proj: Omit<Project, 'id' | 'progress'>) => void;
-  updateProjectProgress: (id: string, progress: number) => void;
-  addClassroom: (cls: Omit<Classroom, 'id'>) => void;
-  addAssignment: (assign: Omit<Assignment, 'id'>) => void;
-  submitAssignment: (sub: Omit<Submission, 'id' | 'status' | 'submitted_at'>) => void;
-  gradeSubmission: (id: string, status: Submission['status'], grade: string, feedback: string) => void;
-  addMeeting: (meet: Omit<Meeting, 'id'>) => void;
-  sendMessage: (channelId: string, content: string, fileInfo?: { url: string; name: string }) => void;
-  addReaction: (messageId: string, emoji: string) => void;
-  checkIn: () => void;
-  checkOut: () => void;
-  markNotificationRead: (id: string) => void;
+  refreshData: () => Promise<void>;
+  addTask: (task: Omit<Task, 'id' | 'created_at'>) => Promise<void>;
+  updateTaskStatus: (id: string, status: Task['status']) => Promise<void>;
+  addProject: (proj: Omit<Project, 'id' | 'progress'>) => Promise<void>;
+  updateProjectProgress: (id: string, progress: number) => Promise<void>;
+  addClassroom: (cls: Omit<Classroom, 'id'>) => Promise<void>;
+  addAssignment: (assign: Omit<Assignment, 'id'>) => Promise<void>;
+  submitAssignment: (sub: Omit<Submission, 'id' | 'status' | 'submitted_at'>) => Promise<void>;
+  gradeSubmission: (id: string, status: Submission['status'], grade: string, feedback: string) => Promise<void>;
+  addMeeting: (meet: Omit<Meeting, 'id'>) => Promise<void>;
+  sendMessage: (channelId: string, content: string, fileInfo?: { url: string; name: string }) => Promise<void>;
+  addReaction: (messageId: string, emoji: string) => Promise<void>;
+  checkIn: () => Promise<void>;
+  checkOut: () => Promise<void>;
+  markNotificationRead: (id: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currentUser, setCurrentUser] = useState<Profile>(db.getProfiles()[0]);
+  const [currentUser, setCurrentUser] = useState<Profile | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [activeView, setActiveView] = useState<string>('dashboard');
 
@@ -61,58 +61,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [attendance, setAttendance] = useState<Attendance[]>([]);
 
-  // Load initial settings
-  useEffect(() => {
-    // Current user default (Sarah Jenkins)
-    const storedUser = localStorage.getItem('hexacore_active_user_id') || 'user-sarah';
-    const profile = db.getProfileById(storedUser);
+  const refreshData = async () => {
+    const pList = await db.getProfiles();
+    setProfiles(pList);
+    
+    const projList = await db.getProjects();
+    setProjects(projList);
+    
+    const tList = await db.getTasks();
+    setTasks(tList);
+    
+    const cList = await db.getClassrooms();
+    setClassrooms(cList);
+    
+    const aList = await db.getAssignments();
+    setAssignments(aList);
+    
+    const sList = await db.getSubmissions();
+    setSubmissions(sList);
+    
+    const mList = await db.getMeetings();
+    setMeetings(mList);
+    
+    const chList = await db.getChannels();
+    setChannels(chList);
+    
+    const comList = await db.getCommits();
+    setCommits(comList);
+
+    // Get current user details from LS or default
+    const storedUser = typeof window !== 'undefined' ? localStorage.getItem('hexacore_active_user_id') || 'user-sarah' : 'user-sarah';
+    const profile = pList.find(p => p.id === storedUser) || pList[0];
     if (profile) {
       setCurrentUser(profile);
-    }
-    
-    // Theme setup
-    const storedTheme = localStorage.getItem('theme') as 'light' | 'dark' || 'light';
-    setTheme(storedTheme);
-    if (storedTheme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-
-    refreshData();
-  }, []);
-
-  const refreshData = () => {
-    setProfiles(db.getProfiles());
-    setProjects(db.getProjects());
-    setTasks(db.getTasks());
-    setClassrooms(db.getClassrooms());
-    setAssignments(db.getAssignments());
-    setSubmissions(db.getSubmissions());
-    setMeetings(db.getMeetings());
-    setChannels(db.getChannels());
-    setCommits(db.getCommits());
-    if (currentUser) {
-      setNotifications(db.getNotifications(currentUser.id));
-      const todayStr = new Date().toISOString().split('T')[0];
-      setAttendance(db.getAttendance().filter(a => a.profile_id === currentUser.id));
+      const notifList = await db.getNotifications(profile.id);
+      setNotifications(notifList);
+      const attList = await db.getAttendance();
+      setAttendance(attList.filter(a => a.profile_id === profile.id));
     }
   };
 
+  // Load initial settings
   useEffect(() => {
-    if (currentUser) {
-      setNotifications(db.getNotifications(currentUser.id));
-      setAttendance(db.getAttendance().filter(a => a.profile_id === currentUser.id));
-    }
-  }, [currentUser]);
+    const init = async () => {
+      // Theme setup
+      const storedTheme = localStorage.getItem('theme') as 'light' | 'dark' || 'light';
+      setTheme(storedTheme);
+      if (storedTheme === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
 
-  const setCurrentUserById = (id: string) => {
-    const profile = db.getProfileById(id);
-    if (profile) {
-      setCurrentUser(profile);
-      localStorage.setItem('hexacore_active_user_id', id);
-      refreshData();
-    }
+      await refreshData();
+    };
+    init();
+  }, []);
+
+  const setCurrentUserById = async (id: string) => {
+    localStorage.setItem('hexacore_active_user_id', id);
+    await refreshData();
   };
 
   const toggleTheme = () => {
@@ -126,81 +134,84 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const handleAddTask = (taskData: Omit<Task, 'id' | 'created_at'>) => {
-    db.addTask(taskData);
-    refreshData();
+  const handleAddTask = async (taskData: Omit<Task, 'id' | 'created_at'>) => {
+    await db.addTask(taskData);
+    await refreshData();
   };
 
-  const handleUpdateTaskStatus = (id: string, status: Task['status']) => {
-    db.updateTaskStatus(id, status);
-    refreshData();
+  const handleUpdateTaskStatus = async (id: string, status: Task['status']) => {
+    await db.updateTaskStatus(id, status);
+    await refreshData();
   };
 
-  const handleAddProject = (projData: Omit<Project, 'id' | 'progress'>) => {
-    db.addProject(projData);
-    refreshData();
+  const handleAddProject = async (projData: Omit<Project, 'id' | 'progress'>) => {
+    await db.addProject(projData);
+    await refreshData();
   };
 
-  const handleUpdateProjectProgress = (id: string, progress: number) => {
-    db.updateProjectProgress(id, progress);
-    refreshData();
+  const handleUpdateProjectProgress = async (id: string, progress: number) => {
+    await db.updateProjectProgress(id, progress);
+    await refreshData();
   };
 
-  const handleAddClassroom = (clsData: Omit<Classroom, 'id'>) => {
-    db.addClassroom(clsData);
-    refreshData();
+  const handleAddClassroom = async (clsData: Omit<Classroom, 'id'>) => {
+    await db.addClassroom(clsData);
+    await refreshData();
   };
 
-  const handleAddAssignment = (assignData: Omit<Assignment, 'id'>) => {
-    db.addAssignment(assignData);
-    refreshData();
+  const handleAddAssignment = async (assignData: Omit<Assignment, 'id'>) => {
+    await db.addAssignment(assignData);
+    await refreshData();
   };
 
-  const handleSubmitAssignment = (subData: Omit<Submission, 'id' | 'status' | 'submitted_at'>) => {
-    db.submitAssignment(subData);
-    refreshData();
+  const handleSubmitAssignment = async (subData: Omit<Submission, 'id' | 'status' | 'submitted_at'>) => {
+    await db.submitAssignment(subData);
+    await refreshData();
   };
 
-  const handleGradeSubmission = (id: string, status: Submission['status'], grade: string, feedback: string) => {
-    db.gradeSubmission(id, status, grade, feedback);
-    refreshData();
+  const handleGradeSubmission = async (id: string, status: Submission['status'], grade: string, feedback: string) => {
+    await db.gradeSubmission(id, status, grade, feedback);
+    await refreshData();
   };
 
-  const handleAddMeeting = (meetData: Omit<Meeting, 'id'>) => {
-    db.addMeeting(meetData);
-    refreshData();
+  const handleAddMeeting = async (meetData: Omit<Meeting, 'id'>) => {
+    await db.addMeeting(meetData);
+    await refreshData();
   };
 
-  const handleSendMessage = (channelId: string, content: string, fileInfo?: { url: string; name: string }) => {
+  const handleSendMessage = async (channelId: string, content: string, fileInfo?: { url: string; name: string }) => {
     if (!currentUser) return;
-    db.sendMessage(channelId, currentUser.id, content, fileInfo);
-    refreshData();
+    await db.sendMessage(channelId, currentUser.id, content, fileInfo);
+    await refreshData();
   };
 
-  const handleAddReaction = (messageId: string, emoji: string) => {
+  const handleAddReaction = async (messageId: string, emoji: string) => {
     if (!currentUser) return;
-    db.addReaction(messageId, emoji, currentUser.id);
-    refreshData();
+    await db.addReaction(messageId, emoji, currentUser.id);
+    await refreshData();
   };
 
-  const handleCheckIn = () => {
+  const handleCheckIn = async () => {
     if (!currentUser) return;
-    db.checkIn(currentUser.id);
-    refreshData();
+    await db.checkIn(currentUser.id);
+    await refreshData();
   };
 
-  const handleCheckOut = () => {
+  const handleCheckOut = async () => {
     if (!currentUser) return;
-    db.checkOut(currentUser.id);
-    refreshData();
+    await db.checkOut(currentUser.id);
+    await refreshData();
   };
 
-  const handleMarkRead = (id: string) => {
-    db.markNotificationRead(id);
-    refreshData();
+  const handleMarkRead = async (id: string) => {
+    await db.markNotificationRead(id);
+    await refreshData();
   };
 
-  // Prevent loading state issues
+  // Prevent loading state issues during hydrations
+  if (!currentUser) {
+    return null;
+  }
 
   return (
     <AppContext.Provider

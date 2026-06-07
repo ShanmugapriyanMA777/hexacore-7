@@ -1,6 +1,8 @@
 // ==========================================
-// HEXACORE PLATFORM - LOCAL STORAGE PERSISTED MOCK DB
+// HEXACORE PLATFORM - LOCAL STORAGE PERSISTED MOCK DB & SUPABASE CLIENT ADAPTER
 // ==========================================
+
+import { supabase } from './supabase';
 
 export interface Profile {
   id: string;
@@ -281,7 +283,7 @@ const INITIAL_MEETINGS: Meeting[] = [
   {
     id: 'meet-1',
     title: 'Hexacore Daily Standup Meeting',
-    description: 'Sync on sprint tasks, address deployment roadblocks and update timeline.',
+    description: 'Sync on sprint tasks, address roadblocks and update timeline.',
     google_meet_link: 'https://meet.google.com/abc-defg-hij',
     start_time: '2026-06-08T10:00:00Z',
     duration_mins: 30,
@@ -290,7 +292,7 @@ const INITIAL_MEETINGS: Meeting[] = [
   {
     id: 'meet-2',
     title: 'Architecture Review: AI Agent pipelines',
-    description: 'Walkthrough server modular setups, function call schemas and validation checks.',
+    description: 'Walkthrough server setups and function call checks.',
     google_meet_link: 'https://meet.google.com/xyz-uvwx-yza',
     start_time: '2026-06-08T14:30:00Z',
     duration_mins: 60,
@@ -385,208 +387,422 @@ function setStore<T>(key: string, data: T[]) {
   localStorage.setItem(`hexacore_${key}`, JSON.stringify(data));
 }
 
+// Check if using local mock
+const isMock = () => {
+  return process.env.NEXT_PUBLIC_USE_MOCK !== 'false';
+};
+
 // Database Adaptor Engine
 export const db = {
   // Profiles
-  getProfiles: (): Profile[] => getStore('profiles', INITIAL_PROFILES),
-  getProfileById: (id: string): Profile | undefined => db.getProfiles().find(p => p.id === id),
-  updateProfileScore: (id: string, score: number) => {
-    const profiles = db.getProfiles();
-    const target = profiles.find(p => p.id === id);
-    if (target) {
-      target.productivity_score = parseFloat(score.toFixed(1));
-      setStore('profiles', profiles);
+  getProfiles: async (): Promise<Profile[]> => {
+    if (isMock()) return getStore('profiles', INITIAL_PROFILES);
+    const { data, error } = await supabase.from('profiles').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('profiles', INITIAL_PROFILES);
     }
+    return data as Profile[];
+  },
+  getProfileById: async (id: string): Promise<Profile | undefined> => {
+    if (isMock()) return (await db.getProfiles()).find(p => p.id === id);
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', id).single();
+    if (error) {
+      console.error(error);
+      return (getStore('profiles', INITIAL_PROFILES)).find(p => p.id === id);
+    }
+    return data as Profile;
+  },
+  updateProfileScore: async (id: string, score: number) => {
+    if (isMock()) {
+      const profiles = await db.getProfiles();
+      const target = profiles.find(p => p.id === id);
+      if (target) {
+        target.productivity_score = parseFloat(score.toFixed(1));
+        setStore('profiles', profiles);
+      }
+      return;
+    }
+    await supabase.from('profiles').update({ productivity_score: parseFloat(score.toFixed(1)) }).eq('id', id);
   },
 
   // Projects
-  getProjects: (): Project[] => getStore('projects', INITIAL_PROJECTS),
-  addProject: (proj: Omit<Project, 'id' | 'progress'>) => {
-    const list = db.getProjects();
-    const newProj: Project = { ...proj, id: `proj-${Date.now()}`, progress: 0 };
-    list.push(newProj);
-    setStore('projects', list);
-    return newProj;
-  },
-  updateProjectProgress: (id: string, progress: number) => {
-    const list = db.getProjects();
-    const target = list.find(p => p.id === id);
-    if (target) {
-      target.progress = Math.min(100, Math.max(0, progress));
-      setStore('projects', list);
+  getProjects: async (): Promise<Project[]> => {
+    if (isMock()) return getStore('projects', INITIAL_PROJECTS);
+    const { data, error } = await supabase.from('projects').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('projects', INITIAL_PROJECTS);
     }
+    return data as Project[];
+  },
+  addProject: async (proj: Omit<Project, 'id' | 'progress'>) => {
+    if (isMock()) {
+      const list = await db.getProjects();
+      const newProj: Project = { ...proj, id: `proj-${Date.now()}`, progress: 0 };
+      list.push(newProj);
+      setStore('projects', list);
+      return newProj;
+    }
+    const { data, error } = await supabase.from('projects').insert([{ ...proj, progress: 0 }]).select().single();
+    if (error) throw error;
+    return data as Project;
+  },
+  updateProjectProgress: async (id: string, progress: number) => {
+    if (isMock()) {
+      const list = await db.getProjects();
+      const target = list.find(p => p.id === id);
+      if (target) {
+        target.progress = Math.min(100, Math.max(0, progress));
+        setStore('projects', list);
+      }
+      return;
+    }
+    await supabase.from('projects').update({ progress: Math.min(100, Math.max(0, progress)) }).eq('id', id);
   },
 
   // Tasks
-  getTasks: (): Task[] => getStore('tasks', INITIAL_TASKS),
-  addTask: (task: Omit<Task, 'id' | 'created_at'>) => {
-    const list = db.getTasks();
-    const newTask: Task = {
-      ...task,
-      id: `task-${Date.now()}`,
-      created_at: new Date().toISOString()
-    };
-    list.push(newTask);
-    setStore('tasks', list);
+  getTasks: async (): Promise<Task[]> => {
+    if (isMock()) return getStore('tasks', INITIAL_TASKS);
+    const { data, error } = await supabase.from('tasks').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('tasks', INITIAL_TASKS);
+    }
+    return data as Task[];
+  },
+  addTask: async (task: Omit<Task, 'id' | 'created_at'>) => {
+    if (isMock()) {
+      const list = await db.getTasks();
+      const newTask: Task = {
+        ...task,
+        id: `task-${Date.now()}`,
+        created_at: new Date().toISOString()
+      };
+      list.push(newTask);
+      setStore('tasks', list);
 
-    // Trigger notification
-    db.addNotification({
+      await db.addNotification({
+        profile_id: task.assignee_id,
+        title: 'Task Assigned',
+        message: `You have been assigned the task: "${task.title}"`,
+        type: 'task'
+      });
+      return newTask;
+    }
+    const { data, error } = await supabase.from('tasks').insert([task]).select().single();
+    if (error) throw error;
+
+    await db.addNotification({
       profile_id: task.assignee_id,
       title: 'Task Assigned',
       message: `You have been assigned the task: "${task.title}"`,
       type: 'task'
     });
-
-    return newTask;
+    return data as Task;
   },
-  updateTaskStatus: (id: string, status: Task['status']) => {
-    const list = db.getTasks();
-    const target = list.find(t => t.id === id);
-    if (target) {
-      target.status = status;
-      setStore('tasks', list);
+  updateTaskStatus: async (id: string, status: Task['status']) => {
+    if (isMock()) {
+      const list = await db.getTasks();
+      const target = list.find(t => t.id === id);
+      if (target) {
+        target.status = status;
+        setStore('tasks', list);
 
-      // Trigger user audit hook (for notifications if status changes)
-      if (status === 'completed') {
-        const admin = db.getProfiles().find(p => p.role === 'super_admin');
-        if (admin) {
-          db.addNotification({
-            profile_id: admin.id,
-            title: 'Task Completed',
-            message: `${db.getProfileById(target.assignee_id)?.full_name || 'An employee'} completed "${target.title}"`,
-            type: 'task'
-          });
+        if (status === 'completed') {
+          const profiles = await db.getProfiles();
+          const admin = profiles.find(p => p.role === 'super_admin');
+          if (admin) {
+            await db.addNotification({
+              profile_id: admin.id,
+              title: 'Task Completed',
+              message: `${(await db.getProfileById(target.assignee_id))?.full_name || 'An employee'} completed "${target.title}"`,
+              type: 'task'
+            });
+          }
         }
+      }
+      return;
+    }
+    await supabase.from('tasks').update({ status }).eq('id', id);
+    if (status === 'completed') {
+      const { data: target } = await supabase.from('tasks').select('*').eq('id', id).single();
+      const profiles = await db.getProfiles();
+      const admin = profiles.find(p => p.role === 'super_admin');
+      if (admin && target) {
+        await db.addNotification({
+          profile_id: admin.id,
+          title: 'Task Completed',
+          message: `${(await db.getProfileById(target.assignee_id))?.full_name || 'An employee'} completed "${target.title}"`,
+          type: 'task'
+        });
       }
     }
   },
 
   // Classrooms
-  getClassrooms: (): Classroom[] => getStore('classrooms', INITIAL_CLASSROOMS),
-  addClassroom: (cls: Omit<Classroom, 'id'>) => {
-    const list = db.getClassrooms();
-    const newCls = { ...cls, id: `class-${Date.now()}` };
-    list.push(newCls);
-    setStore('classrooms', list);
-    return newCls;
+  getClassrooms: async (): Promise<Classroom[]> => {
+    if (isMock()) return getStore('classrooms', INITIAL_CLASSROOMS);
+    const { data, error } = await supabase.from('classrooms').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('classrooms', INITIAL_CLASSROOMS);
+    }
+    return data as Classroom[];
+  },
+  addClassroom: async (cls: Omit<Classroom, 'id'>) => {
+    if (isMock()) {
+      const list = await db.getClassrooms();
+      const newCls = { ...cls, id: `class-${Date.now()}` };
+      list.push(newCls);
+      setStore('classrooms', list);
+      return newCls;
+    }
+    const { data, error } = await supabase.from('classrooms').insert([cls]).select().single();
+    if (error) throw error;
+    return data as Classroom;
   },
 
   // Assignments
-  getAssignments: (): Assignment[] => getStore('assignments', INITIAL_ASSIGNMENTS),
-  addAssignment: (assign: Omit<Assignment, 'id'>) => {
-    const list = db.getAssignments();
-    const newAssign = { ...assign, id: `assign-${Date.now()}` };
-    list.push(newAssign);
-    setStore('assignments', list);
+  getAssignments: async (): Promise<Assignment[]> => {
+    if (isMock()) return getStore('assignments', INITIAL_ASSIGNMENTS);
+    const { data, error } = await supabase.from('assignments').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('assignments', INITIAL_ASSIGNMENTS);
+    }
+    return data as Assignment[];
+  },
+  addAssignment: async (assign: Omit<Assignment, 'id'>) => {
+    if (isMock()) {
+      const list = await db.getAssignments();
+      const newAssign = { ...assign, id: `assign-${Date.now()}` };
+      list.push(newAssign);
+      setStore('assignments', list);
 
-    // Notify all students
-    db.getProfiles().forEach(p => {
+      const profiles = await db.getProfiles();
+      for (const p of profiles) {
+        if (p.role === 'employee') {
+          await db.addNotification({
+            profile_id: p.id,
+            title: 'New Assignment',
+            message: `New assignment uploaded: "${assign.title}"`,
+            type: 'classroom'
+          });
+        }
+      }
+      return newAssign;
+    }
+    const { data, error } = await supabase.from('assignments').insert([assign]).select().single();
+    if (error) throw error;
+
+    const profiles = await db.getProfiles();
+    for (const p of profiles) {
       if (p.role === 'employee') {
-        db.addNotification({
+        await db.addNotification({
           profile_id: p.id,
           title: 'New Assignment',
           message: `New assignment uploaded: "${assign.title}"`,
           type: 'classroom'
         });
       }
-    });
-
-    return newAssign;
+    }
+    return data as Assignment;
   },
 
   // Submissions
-  getSubmissions: (): Submission[] => getStore('submissions', INITIAL_SUBMISSIONS),
-  submitAssignment: (sub: Omit<Submission, 'id' | 'status' | 'submitted_at'>) => {
-    const list = db.getSubmissions();
-    const existingIdx = list.findIndex(s => s.assignment_id === sub.assignment_id && s.student_id === sub.student_id);
-    
-    const submissionData: Submission = {
-      id: existingIdx >= 0 ? list[existingIdx].id : `sub-${Date.now()}`,
+  getSubmissions: async (): Promise<Submission[]> => {
+    if (isMock()) return getStore('submissions', INITIAL_SUBMISSIONS);
+    const { data, error } = await supabase.from('submissions').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('submissions', INITIAL_SUBMISSIONS);
+    }
+    return data as Submission[];
+  },
+  submitAssignment: async (sub: Omit<Submission, 'id' | 'status' | 'submitted_at'>) => {
+    if (isMock()) {
+      const list = await db.getSubmissions();
+      const existingIdx = list.findIndex(s => s.assignment_id === sub.assignment_id && s.student_id === sub.student_id);
+      
+      const submissionData: Submission = {
+        id: existingIdx >= 0 ? list[existingIdx].id : `sub-${Date.now()}`,
+        ...sub,
+        status: 'submitted',
+        submitted_at: new Date().toISOString()
+      };
+
+      if (existingIdx >= 0) {
+        list[existingIdx] = submissionData;
+      } else {
+        list.push(submissionData);
+      }
+      setStore('submissions', list);
+
+      const profiles = await db.getProfiles();
+      for (const p of profiles) {
+        if (p.role === 'super_admin' || p.role === 'manager') {
+          await db.addNotification({
+            profile_id: p.id,
+            title: 'Work Submitted',
+            message: `${(await db.getProfileById(sub.student_id))?.full_name} submitted work for review.`,
+            type: 'classroom'
+          });
+        }
+      }
+      return submissionData;
+    }
+
+    const submissionData = {
       ...sub,
       status: 'submitted',
       submitted_at: new Date().toISOString()
     };
+    const { data, error } = await supabase.from('submissions').upsert([submissionData]).select().single();
+    if (error) throw error;
 
-    if (existingIdx >= 0) {
-      list[existingIdx] = submissionData;
-    } else {
-      list.push(submissionData);
-    }
-    setStore('submissions', list);
-
-    // Notify admin/managers
-    db.getProfiles().forEach(p => {
+    const profiles = await db.getProfiles();
+    for (const p of profiles) {
       if (p.role === 'super_admin' || p.role === 'manager') {
-        db.addNotification({
+        await db.addNotification({
           profile_id: p.id,
           title: 'Work Submitted',
-          message: `${db.getProfileById(sub.student_id)?.full_name} submitted work for review.`,
+          message: `${(await db.getProfileById(sub.student_id))?.full_name} submitted work for review.`,
           type: 'classroom'
         });
       }
-    });
-
-    return submissionData;
+    }
+    return data as Submission;
   },
-  gradeSubmission: (id: string, status: Submission['status'], grade: string, feedback: string) => {
-    const list = db.getSubmissions();
-    const target = list.find(s => s.id === id);
-    if (target) {
-      target.status = status;
-      target.grade = grade;
-      target.feedback = feedback;
-      setStore('submissions', list);
+  gradeSubmission: async (id: string, status: Submission['status'], grade: string, feedback: string) => {
+    if (isMock()) {
+      const list = await db.getSubmissions();
+      const target = list.find(s => s.id === id);
+      if (target) {
+        target.status = status;
+        target.grade = grade;
+        target.feedback = feedback;
+        setStore('submissions', list);
 
-      // Notify Student
-      db.addNotification({
+        await db.addNotification({
+          profile_id: target.student_id,
+          title: status === 'approved' ? 'Submission Approved!' : 'Submission Flagged',
+          message: `Your assignment submission status was updated to ${status}. Grade: ${grade}`,
+          type: 'classroom'
+        });
+
+        if (status === 'approved') {
+          const scoreInc = grade === 'A+' ? 5 : grade === 'A' ? 3 : 1;
+          const currentScore = (await db.getProfileById(target.student_id))?.productivity_score || 90;
+          await db.updateProfileScore(target.student_id, Math.min(100, currentScore + scoreInc));
+        }
+      }
+      return;
+    }
+    await supabase.from('submissions').update({ status, grade, feedback }).eq('id', id);
+    const { data: target } = await supabase.from('submissions').select('*').eq('id', id).single();
+    if (target) {
+      await db.addNotification({
         profile_id: target.student_id,
         title: status === 'approved' ? 'Submission Approved!' : 'Submission Flagged',
         message: `Your assignment submission status was updated to ${status}. Grade: ${grade}`,
         type: 'classroom'
       });
 
-      // Update student productivity score
       if (status === 'approved') {
         const scoreInc = grade === 'A+' ? 5 : grade === 'A' ? 3 : 1;
-        const currentScore = db.getProfileById(target.student_id)?.productivity_score || 90;
-        db.updateProfileScore(target.student_id, Math.min(100, currentScore + scoreInc));
+        const currentScore = (await db.getProfileById(target.student_id))?.productivity_score || 90;
+        await db.updateProfileScore(target.student_id, Math.min(100, currentScore + scoreInc));
       }
     }
   },
 
   // Meetings
-  getMeetings: (): Meeting[] => getStore('meetings', INITIAL_MEETINGS),
-  addMeeting: (meet: Omit<Meeting, 'id'>) => {
-    const list = db.getMeetings();
-    const newMeet = { ...meet, id: `meet-${Date.now()}` };
-    list.push(newMeet);
-    setStore('meetings', list);
+  getMeetings: async (): Promise<Meeting[]> => {
+    if (isMock()) return getStore('meetings', INITIAL_MEETINGS);
+    const { data, error } = await supabase.from('meetings').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('meetings', INITIAL_MEETINGS);
+    }
+    return data as Meeting[];
+  },
+  addMeeting: async (meet: Omit<Meeting, 'id'>) => {
+    if (isMock()) {
+      const list = await db.getMeetings();
+      const newMeet = { ...meet, id: `meet-${Date.now()}` };
+      list.push(newMeet);
+      setStore('meetings', list);
 
-    // Notify all participants
-    db.getProfiles().forEach(p => {
-      db.addNotification({
+      const profiles = await db.getProfiles();
+      for (const p of profiles) {
+        await db.addNotification({
+          profile_id: p.id,
+          title: 'Meeting Scheduled',
+          message: `"${meet.title}" is scheduled at ${new Date(meet.start_time).toLocaleString()}`,
+          type: 'meeting'
+        });
+      }
+      return newMeet;
+    }
+    const { data, error } = await supabase.from('meetings').insert([meet]).select().single();
+    if (error) throw error;
+
+    const profiles = await db.getProfiles();
+    for (const p of profiles) {
+      await db.addNotification({
         profile_id: p.id,
         title: 'Meeting Scheduled',
         message: `"${meet.title}" is scheduled at ${new Date(meet.start_time).toLocaleString()}`,
         type: 'meeting'
       });
-    });
-
-    return newMeet;
+    }
+    return data as Meeting;
   },
 
   // Chat Channels & Messages
-  getChannels: (): ChatChannel[] => getStore('channels', INITIAL_CHANNELS),
-  getMessages: (channelId: string): ChatMessage[] => {
-    return getStore('messages', INITIAL_MESSAGES).filter(m => m.channel_id === channelId);
+  getChannels: async (): Promise<ChatChannel[]> => {
+    if (isMock()) return getStore('channels', INITIAL_CHANNELS);
+    const { data, error } = await supabase.from('chat_channels').select('*');
+    if (error) {
+      console.error(error);
+      return getStore('channels', INITIAL_CHANNELS);
+    }
+    return data as ChatChannel[];
   },
-  sendMessage: (channelId: string, senderId: string, content: string, fileInfo?: { url: string; name: string }) => {
-    const list = getStore('messages', INITIAL_MESSAGES);
-    const sender = db.getProfileById(senderId);
+  getMessages: async (channelId: string): Promise<ChatMessage[]> => {
+    if (isMock()) return getStore('messages', INITIAL_MESSAGES).filter(m => m.channel_id === channelId);
+    const { data, error } = await supabase.from('messages').select('*').eq('channel_id', channelId);
+    if (error) {
+      console.error(error);
+      return [];
+    }
+    return data as ChatMessage[];
+  },
+  sendMessage: async (channelId: string, senderId: string, content: string, fileInfo?: { url: string; name: string }) => {
+    const sender = await db.getProfileById(senderId);
     if (!sender) return;
 
-    const newMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+    if (isMock()) {
+      const list = getStore('messages', INITIAL_MESSAGES);
+      const newMsg: ChatMessage = {
+        id: `msg-${Date.now()}`,
+        channel_id: channelId,
+        sender_id: senderId,
+        sender_name: sender.full_name,
+        sender_avatar: sender.avatar_url,
+        content,
+        file_url: fileInfo?.url,
+        file_name: fileInfo?.name,
+        created_at: new Date().toISOString(),
+        reactions: []
+      };
+      list.push(newMsg);
+      setStore('messages', list);
+      return newMsg;
+    }
+
+    const msgData = {
       channel_id: channelId,
       sender_id: senderId,
       sender_name: sender.full_name,
@@ -594,110 +810,194 @@ export const db = {
       content,
       file_url: fileInfo?.url,
       file_name: fileInfo?.name,
-      created_at: new Date().toISOString(),
       reactions: []
     };
-    list.push(newMsg);
-    setStore('messages', list);
-    return newMsg;
+    const { data, error } = await supabase.from('messages').insert([msgData]).select().single();
+    if (error) throw error;
+    return data as ChatMessage;
   },
-  addReaction: (messageId: string, emoji: string, userId: string) => {
-    const list = getStore('messages', INITIAL_MESSAGES);
-    const msg = list.find(m => m.id === messageId);
+  addReaction: async (messageId: string, emoji: string, userId: string) => {
+    if (isMock()) {
+      const list = getStore('messages', INITIAL_MESSAGES);
+      const msg = list.find(m => m.id === messageId);
+      if (msg) {
+        const existing = msg.reactions.find(r => r.emoji === emoji);
+        if (existing) {
+          if (!existing.users.includes(userId)) {
+            existing.users.push(userId);
+            existing.count += 1;
+          } else {
+            existing.users = existing.users.filter(u => u !== userId);
+            existing.count -= 1;
+          }
+        } else {
+          msg.reactions.push({ emoji, count: 1, users: [userId] });
+        }
+        msg.reactions = msg.reactions.filter(r => r.count > 0);
+        setStore('messages', list);
+      }
+      return;
+    }
+
+    const { data: msg } = await supabase.from('messages').select('reactions').eq('id', messageId).single();
     if (msg) {
-      const existing = msg.reactions.find(r => r.emoji === emoji);
+      let reactionsList = (msg.reactions || []) as ChatMessage['reactions'];
+      const existing = reactionsList.find(r => r.emoji === emoji);
       if (existing) {
         if (!existing.users.includes(userId)) {
           existing.users.push(userId);
           existing.count += 1;
         } else {
-          // toggle / remove reaction
           existing.users = existing.users.filter(u => u !== userId);
           existing.count -= 1;
         }
       } else {
-        msg.reactions.push({ emoji, count: 1, users: [userId] });
+        reactionsList.push({ emoji, count: 1, users: [userId] });
       }
-      // Clean up empty reactions
-      msg.reactions = msg.reactions.filter(r => r.count > 0);
-      setStore('messages', list);
+      reactionsList = reactionsList.filter(r => r.count > 0);
+      await supabase.from('messages').update({ reactions: reactionsList }).eq('id', messageId);
     }
   },
 
   // Commits & Repo
-  getCommits: (): Commit[] => getStore('commits', INITIAL_COMMITS),
-  addCommit: (commit: Omit<Commit, 'id' | 'commit_date'>) => {
-    const list = db.getCommits();
-    const newCommit = {
-      ...commit,
-      id: `commit-${Date.now()}`,
-      commit_date: new Date().toISOString()
-    };
-    list.unshift(newCommit); // newest first
-    setStore('commits', list);
-    return newCommit;
+  getCommits: async (): Promise<Commit[]> => {
+    if (isMock()) return getStore('commits', INITIAL_COMMITS);
+    const { data, error } = await supabase.from('commits').select('*').order('commit_date', { ascending: false });
+    if (error) {
+      console.error(error);
+      return getStore('commits', INITIAL_COMMITS);
+    }
+    return data as Commit[];
+  },
+  addCommit: async (commit: Omit<Commit, 'id' | 'commit_date'>) => {
+    if (isMock()) {
+      const list = await db.getCommits();
+      const newCommit = {
+        ...commit,
+        id: `commit-${Date.now()}`,
+        commit_date: new Date().toISOString()
+      };
+      list.unshift(newCommit);
+      setStore('commits', list);
+      return newCommit;
+    }
+    const { data, error } = await supabase.from('commits').insert([commit]).select().single();
+    if (error) throw error;
+    return data as Commit;
   },
 
   // Notifications
-  getNotifications: (profileId: string): Notification[] => {
-    return getStore('notifications', INITIAL_NOTIFICATIONS).filter(n => n.profile_id === profileId);
-  },
-  addNotification: (n: Omit<Notification, 'id' | 'is_read' | 'created_at'>) => {
-    const list = getStore('notifications', INITIAL_NOTIFICATIONS);
-    const newNotif = {
-      ...n,
-      id: `n-${Date.now()}`,
-      is_read: false,
-      created_at: new Date().toISOString()
-    };
-    list.unshift(newNotif);
-    setStore('notifications', list);
-    return newNotif;
-  },
-  markNotificationRead: (id: string) => {
-    const list = getStore('notifications', INITIAL_NOTIFICATIONS);
-    const target = list.find(n => n.id === id);
-    if (target) {
-      target.is_read = true;
-      setStore('notifications', list);
+  getNotifications: async (profileId: string): Promise<Notification[]> => {
+    if (isMock()) return getStore('notifications', INITIAL_NOTIFICATIONS).filter(n => n.profile_id === profileId);
+    const { data, error } = await supabase.from('notifications').select('*').eq('profile_id', profileId).order('created_at', { ascending: false });
+    if (error) {
+      console.error(error);
+      return [];
     }
+    return data as Notification[];
+  },
+  addNotification: async (n: Omit<Notification, 'id' | 'is_read' | 'created_at'>) => {
+    if (isMock()) {
+      const list = getStore('notifications', INITIAL_NOTIFICATIONS);
+      const newNotif = {
+        ...n,
+        id: `n-${Date.now()}`,
+        is_read: false,
+        created_at: new Date().toISOString()
+      };
+      list.unshift(newNotif);
+      setStore('notifications', list);
+      return newNotif;
+    }
+    const { data, error } = await supabase.from('notifications').insert([n]).select().single();
+    if (error) throw error;
+    return data as Notification;
+  },
+  markNotificationRead: async (id: string) => {
+    if (isMock()) {
+      const list = getStore('notifications', INITIAL_NOTIFICATIONS);
+      const target = list.find(n => n.id === id);
+      if (target) {
+        target.is_read = true;
+        setStore('notifications', list);
+      }
+      return;
+    }
+    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
   },
 
   // Attendance
-  getAttendance: (): Attendance[] => getStore('attendance', []),
-  checkIn: (profileId: string) => {
-    const list = db.getAttendance();
+  getAttendance: async (): Promise<Attendance[]> => {
+    if (isMock()) return getStore<Attendance>('attendance', []);
+    const { data, error } = await supabase.from('attendance').select('*');
+    if (error) {
+      console.error(error);
+      return [];
+    }
+    return data as Attendance[];
+  },
+  checkIn: async (profileId: string) => {
     const todayStr = new Date().toISOString().split('T')[0];
-    const existing = list.find(a => a.profile_id === profileId && a.date === todayStr);
     
+    if (isMock()) {
+      const list = getStore<Attendance>('attendance', []);
+      const existing = list.find(a => a.profile_id === profileId && a.date === todayStr);
+      if (!existing) {
+        const newAttendance: Attendance = {
+          id: `att-${Date.now()}`,
+          profile_id: profileId,
+          check_in: new Date().toISOString(),
+          date: todayStr
+        };
+        list.push(newAttendance);
+        setStore('attendance', list);
+        return newAttendance;
+      }
+      return existing;
+    }
+
+    const { data: existing } = await supabase.from('attendance').select('*').eq('profile_id', profileId).eq('date', todayStr).maybeSingle();
     if (!existing) {
-      const newAttendance: Attendance = {
-        id: `att-${Date.now()}`,
+      const newAttendance = {
         profile_id: profileId,
         check_in: new Date().toISOString(),
-        date: todayStr
+        date: todayStr,
+        status: 'present'
       };
-      list.push(newAttendance);
-      setStore('attendance', list);
-      return newAttendance;
+      const { data, error } = await supabase.from('attendance').insert([newAttendance]).select().single();
+      if (error) throw error;
+      return data as Attendance;
     }
-    return existing;
+    return existing as Attendance;
   },
-  checkOut: (profileId: string) => {
-    const list = db.getAttendance();
+  checkOut: async (profileId: string) => {
     const todayStr = new Date().toISOString().split('T')[0];
-    const target = list.find(a => a.profile_id === profileId && a.date === todayStr);
     
-    if (target && !target.check_out) {
-      target.check_out = new Date().toISOString();
-      const checkInTime = new Date(target.check_in).getTime();
-      const checkOutTime = new Date(target.check_out).getTime();
-      // Calculate work hours
-      const diffHrs = (checkOutTime - checkInTime) / (1000 * 60 * 60);
-      target.work_hours = parseFloat(diffHrs.toFixed(2));
-      setStore('attendance', list);
+    if (isMock()) {
+      const list = getStore<Attendance>('attendance', []);
+      const target = list.find(a => a.profile_id === profileId && a.date === todayStr);
+      if (target && !target.check_out) {
+        target.check_out = new Date().toISOString();
+        const checkInTime = new Date(target.check_in).getTime();
+        const checkOutTime = new Date(target.check_out).getTime();
+        const diffHrs = (checkOutTime - checkInTime) / (1000 * 60 * 60);
+        target.work_hours = parseFloat(diffHrs.toFixed(2));
+        setStore('attendance', list);
+        return target;
+      }
       return target;
     }
-    return target;
+
+    const { data: target } = await supabase.from('attendance').select('*').eq('profile_id', profileId).eq('date', todayStr).maybeSingle();
+    if (target && !target.check_out) {
+      const check_out = new Date().toISOString();
+      const checkInTime = new Date(target.check_in).getTime();
+      const checkOutTime = new Date(check_out).getTime();
+      const work_hours = parseFloat(((checkOutTime - checkInTime) / (1000 * 60 * 60)).toFixed(2));
+      const { data, error } = await supabase.from('attendance').update({ check_out, work_hours }).eq('id', target.id).select().single();
+      if (error) throw error;
+      return data as Attendance;
+    }
+    return target as Attendance;
   }
 };
