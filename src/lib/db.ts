@@ -392,6 +392,10 @@ const isMock = () => {
   return process.env.NEXT_PUBLIC_USE_MOCK !== 'false';
 };
 
+const isUuid = (val: string) => {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
+};
+
 // Database Adaptor Engine
 export const db = {
   // Profiles
@@ -402,16 +406,34 @@ export const db = {
       console.error(error);
       return getStore('profiles', INITIAL_PROFILES);
     }
-    return data as Profile[];
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      email: row.email,
+      role: row.role_id as Profile['role'],
+      full_name: row.full_name,
+      avatar_url: row.avatar_url || '',
+      department: row.department || '',
+      productivity_score: parseFloat(row.productivity_score) || 0
+    }));
   },
   getProfileById: async (id: string): Promise<Profile | undefined> => {
     if (isMock()) return (await db.getProfiles()).find(p => p.id === id);
+    if (!isUuid(id)) return (await db.getProfiles()).find(p => p.id === id) || undefined;
     const { data, error } = await supabase.from('profiles').select('*').eq('id', id).single();
     if (error) {
       console.error(error);
       return (getStore('profiles', INITIAL_PROFILES)).find(p => p.id === id);
     }
-    return data as Profile;
+    if (!data) return undefined;
+    return {
+      id: data.id,
+      email: data.email,
+      role: data.role_id as Profile['role'],
+      full_name: data.full_name,
+      avatar_url: data.avatar_url || '',
+      department: data.department || '',
+      productivity_score: parseFloat(data.productivity_score) || 0
+    };
   },
   updateProfileScore: async (id: string, score: number) => {
     if (isMock()) {
@@ -423,6 +445,7 @@ export const db = {
       }
       return;
     }
+    if (!isUuid(id)) return;
     await supabase.from('profiles').update({ productivity_score: parseFloat(score.toFixed(1)) }).eq('id', id);
   },
 
@@ -458,6 +481,7 @@ export const db = {
       }
       return;
     }
+    if (!isUuid(id)) return;
     await supabase.from('projects').update({ progress: Math.min(100, Math.max(0, progress)) }).eq('id', id);
   },
 
@@ -524,6 +548,7 @@ export const db = {
       }
       return;
     }
+    if (!isUuid(id)) return;
     await supabase.from('tasks').update({ status }).eq('id', id);
     if (status === 'completed') {
       const { data: target } = await supabase.from('tasks').select('*').eq('id', id).single();
@@ -543,12 +568,18 @@ export const db = {
   // Classrooms
   getClassrooms: async (): Promise<Classroom[]> => {
     if (isMock()) return getStore('classrooms', INITIAL_CLASSROOMS);
-    const { data, error } = await supabase.from('classrooms').select('*');
+    const { data, error } = await supabase.from('classrooms').select('*, profiles!created_by(id, full_name)');
     if (error) {
       console.error(error);
       return getStore('classrooms', INITIAL_CLASSROOMS);
     }
-    return data as Classroom[];
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description || '',
+      mentor_id: row.profiles?.id || row.created_by || '',
+      mentor_name: row.profiles?.full_name || 'Unknown Mentor'
+    }));
   },
   addClassroom: async (cls: Omit<Classroom, 'id'>) => {
     if (isMock()) {
@@ -558,9 +589,23 @@ export const db = {
       setStore('classrooms', list);
       return newCls;
     }
-    const { data, error } = await supabase.from('classrooms').insert([cls]).select().single();
+    const { data, error } = await supabase
+      .from('classrooms')
+      .insert([{
+        name: cls.name,
+        description: cls.description,
+        created_by: cls.mentor_id
+      }])
+      .select('*, profiles!created_by(id, full_name)')
+      .single();
     if (error) throw error;
-    return data as Classroom;
+    return {
+      id: data.id,
+      name: data.name,
+      description: data.description || '',
+      mentor_id: data.profiles?.id || data.created_by || '',
+      mentor_name: data.profiles?.full_name || cls.mentor_name
+    } as Classroom;
   },
 
   // Assignments
@@ -699,6 +744,7 @@ export const db = {
       }
       return;
     }
+    if (!isUuid(id)) return;
     await supabase.from('submissions').update({ status, grade, feedback }).eq('id', id);
     const { data: target } = await supabase.from('submissions').select('*').eq('id', id).single();
     if (target) {
@@ -725,7 +771,20 @@ export const db = {
       console.error(error);
       return getStore('meetings', INITIAL_MEETINGS);
     }
-    return data as Meeting[];
+    return (data || []).map((row: any) => {
+      const start = new Date(row.start_time).getTime();
+      const end = new Date(row.end_time).getTime();
+      const duration = Math.round((end - start) / (1000 * 60));
+      return {
+        id: row.id,
+        title: row.title,
+        description: row.description || '',
+        google_meet_link: row.google_meet_link || '',
+        start_time: row.start_time,
+        duration_mins: isNaN(duration) ? 30 : duration,
+        created_by: row.created_by || ''
+      };
+    });
   },
   addMeeting: async (meet: Omit<Meeting, 'id'>) => {
     if (isMock()) {
@@ -745,7 +804,20 @@ export const db = {
       }
       return newMeet;
     }
-    const { data, error } = await supabase.from('meetings').insert([meet]).select().single();
+    const start = new Date(meet.start_time);
+    const end = new Date(start.getTime() + (meet.duration_mins || 30) * 60 * 1000);
+    const { data, error } = await supabase
+      .from('meetings')
+      .insert([{
+        title: meet.title,
+        description: meet.description,
+        google_meet_link: meet.google_meet_link,
+        start_time: meet.start_time,
+        end_time: end.toISOString(),
+        created_by: meet.created_by
+      }])
+      .select()
+      .single();
     if (error) throw error;
 
     const profiles = await db.getProfiles();
@@ -757,7 +829,15 @@ export const db = {
         type: 'meeting'
       });
     }
-    return data as Meeting;
+    return {
+      id: data.id,
+      title: data.title,
+      description: data.description || '',
+      google_meet_link: data.google_meet_link || '',
+      start_time: data.start_time,
+      duration_mins: meet.duration_mins,
+      created_by: data.created_by
+    } as Meeting;
   },
 
   // Chat Channels & Messages
@@ -772,12 +852,27 @@ export const db = {
   },
   getMessages: async (channelId: string): Promise<ChatMessage[]> => {
     if (isMock()) return getStore('messages', INITIAL_MESSAGES).filter(m => m.channel_id === channelId);
-    const { data, error } = await supabase.from('messages').select('*').eq('channel_id', channelId);
+    if (!isUuid(channelId)) return [];
+    const { data, error } = await supabase
+      .from('messages')
+      .select('*, profiles!sender_id(full_name, avatar_url)')
+      .eq('channel_id', channelId);
     if (error) {
       console.error(error);
       return [];
     }
-    return data as ChatMessage[];
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      channel_id: row.channel_id,
+      sender_id: row.sender_id,
+      sender_name: row.profiles?.full_name || 'Unknown',
+      sender_avatar: row.profiles?.avatar_url || '',
+      content: row.content,
+      file_url: row.file_url || undefined,
+      file_name: row.file_url ? row.file_url.split('/').pop() : undefined,
+      created_at: row.created_at,
+      reactions: (row.emoji_reactions || []) as ChatMessage['reactions']
+    }));
   },
   sendMessage: async (channelId: string, senderId: string, content: string, fileInfo?: { url: string; name: string }) => {
     const sender = await db.getProfileById(senderId);
@@ -802,19 +897,33 @@ export const db = {
       return newMsg;
     }
 
+    if (!isUuid(channelId) || !isUuid(senderId)) return;
+
     const msgData = {
       channel_id: channelId,
       sender_id: senderId,
-      sender_name: sender.full_name,
-      sender_avatar: sender.avatar_url,
       content,
       file_url: fileInfo?.url,
-      file_name: fileInfo?.name,
-      reactions: []
+      emoji_reactions: []
     };
-    const { data, error } = await supabase.from('messages').insert([msgData]).select().single();
+    const { data, error } = await supabase
+      .from('messages')
+      .insert([msgData])
+      .select('*, profiles!sender_id(full_name, avatar_url)')
+      .single();
     if (error) throw error;
-    return data as ChatMessage;
+    return {
+      id: data.id,
+      channel_id: data.channel_id,
+      sender_id: data.sender_id,
+      sender_name: data.profiles?.full_name || sender.full_name,
+      sender_avatar: data.profiles?.avatar_url || sender.avatar_url,
+      content: data.content,
+      file_url: data.file_url || undefined,
+      file_name: data.file_url ? data.file_url.split('/').pop() : undefined,
+      created_at: data.created_at,
+      reactions: (data.emoji_reactions || []) as ChatMessage['reactions']
+    } as ChatMessage;
   },
   addReaction: async (messageId: string, emoji: string, userId: string) => {
     if (isMock()) {
@@ -839,9 +948,10 @@ export const db = {
       return;
     }
 
-    const { data: msg } = await supabase.from('messages').select('reactions').eq('id', messageId).single();
+    if (!isUuid(messageId) || !isUuid(userId)) return;
+    const { data: msg } = await supabase.from('messages').select('emoji_reactions').eq('id', messageId).single();
     if (msg) {
-      let reactionsList = (msg.reactions || []) as ChatMessage['reactions'];
+      let reactionsList = (msg.emoji_reactions || []) as ChatMessage['reactions'];
       const existing = reactionsList.find(r => r.emoji === emoji);
       if (existing) {
         if (!existing.users.includes(userId)) {
@@ -855,19 +965,30 @@ export const db = {
         reactionsList.push({ emoji, count: 1, users: [userId] });
       }
       reactionsList = reactionsList.filter(r => r.count > 0);
-      await supabase.from('messages').update({ reactions: reactionsList }).eq('id', messageId);
+      await supabase.from('messages').update({ emoji_reactions: reactionsList }).eq('id', messageId);
     }
   },
 
   // Commits & Repo
   getCommits: async (): Promise<Commit[]> => {
     if (isMock()) return getStore('commits', INITIAL_COMMITS);
-    const { data, error } = await supabase.from('commits').select('*').order('commit_date', { ascending: false });
+    const { data, error } = await supabase
+      .from('commits')
+      .select('*, repositories!repository_id(project_id)')
+      .order('commit_date', { ascending: false });
     if (error) {
       console.error(error);
       return getStore('commits', INITIAL_COMMITS);
     }
-    return data as Commit[];
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      project_id: row.repositories?.project_id || '',
+      sha: row.sha,
+      message: row.message,
+      author_name: row.author_name,
+      author_avatar: row.author_avatar || '',
+      commit_date: row.commit_date
+    }));
   },
   addCommit: async (commit: Omit<Commit, 'id' | 'commit_date'>) => {
     if (isMock()) {
@@ -889,6 +1010,7 @@ export const db = {
   // Notifications
   getNotifications: async (profileId: string): Promise<Notification[]> => {
     if (isMock()) return getStore('notifications', INITIAL_NOTIFICATIONS).filter(n => n.profile_id === profileId);
+    if (!isUuid(profileId)) return [];
     const { data, error } = await supabase.from('notifications').select('*').eq('profile_id', profileId).order('created_at', { ascending: false });
     if (error) {
       console.error(error);
@@ -909,6 +1031,15 @@ export const db = {
       setStore('notifications', list);
       return newNotif;
     }
+    if (!isUuid(n.profile_id)) return {
+      id: `n-mock`,
+      profile_id: n.profile_id,
+      title: n.title,
+      message: n.message,
+      type: n.type,
+      is_read: false,
+      created_at: new Date().toISOString()
+    };
     const { data, error } = await supabase.from('notifications').insert([n]).select().single();
     if (error) throw error;
     return data as Notification;
@@ -923,6 +1054,7 @@ export const db = {
       }
       return;
     }
+    if (!isUuid(id)) return;
     await supabase.from('notifications').update({ is_read: true }).eq('id', id);
   },
 
@@ -934,7 +1066,14 @@ export const db = {
       console.error(error);
       return [];
     }
-    return data as Attendance[];
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      profile_id: row.profile_id,
+      check_in: row.check_in,
+      check_out: row.check_out || undefined,
+      work_hours: row.work_hours ? parseFloat(row.work_hours) : undefined,
+      date: row.attendance_date
+    }));
   },
   checkIn: async (profileId: string) => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -956,19 +1095,41 @@ export const db = {
       return existing;
     }
 
-    const { data: existing } = await supabase.from('attendance').select('*').eq('profile_id', profileId).eq('date', todayStr).maybeSingle();
+    if (!isUuid(profileId)) {
+      return {
+        id: `att-mock`,
+        profile_id: profileId,
+        check_in: new Date().toISOString(),
+        date: todayStr
+      };
+    }
+    const { data: existing } = await supabase.from('attendance').select('*').eq('profile_id', profileId).eq('attendance_date', todayStr).maybeSingle();
     if (!existing) {
       const newAttendance = {
         profile_id: profileId,
         check_in: new Date().toISOString(),
-        date: todayStr,
+        attendance_date: todayStr,
         status: 'present'
       };
       const { data, error } = await supabase.from('attendance').insert([newAttendance]).select().single();
       if (error) throw error;
-      return data as Attendance;
+      return {
+        id: data.id,
+        profile_id: data.profile_id,
+        check_in: data.check_in,
+        check_out: data.check_out || undefined,
+        work_hours: data.work_hours ? parseFloat(data.work_hours) : undefined,
+        date: data.attendance_date
+      } as Attendance;
     }
-    return existing as Attendance;
+    return {
+      id: existing.id,
+      profile_id: existing.profile_id,
+      check_in: existing.check_in,
+      check_out: existing.check_out || undefined,
+      work_hours: existing.work_hours ? parseFloat(existing.work_hours) : undefined,
+      date: existing.attendance_date
+    } as Attendance;
   },
   checkOut: async (profileId: string) => {
     const todayStr = new Date().toISOString().split('T')[0];
@@ -988,7 +1149,17 @@ export const db = {
       return target;
     }
 
-    const { data: target } = await supabase.from('attendance').select('*').eq('profile_id', profileId).eq('date', todayStr).maybeSingle();
+    if (!isUuid(profileId)) {
+      return {
+        id: `att-mock`,
+        profile_id: profileId,
+        check_in: new Date().toISOString(),
+        check_out: new Date().toISOString(),
+        work_hours: 0.1,
+        date: todayStr
+      };
+    }
+    const { data: target } = await supabase.from('attendance').select('*').eq('profile_id', profileId).eq('attendance_date', todayStr).maybeSingle();
     if (target && !target.check_out) {
       const check_out = new Date().toISOString();
       const checkInTime = new Date(target.check_in).getTime();
@@ -996,8 +1167,22 @@ export const db = {
       const work_hours = parseFloat(((checkOutTime - checkInTime) / (1000 * 60 * 60)).toFixed(2));
       const { data, error } = await supabase.from('attendance').update({ check_out, work_hours }).eq('id', target.id).select().single();
       if (error) throw error;
-      return data as Attendance;
+      return {
+        id: data.id,
+        profile_id: data.profile_id,
+        check_in: data.check_in,
+        check_out: data.check_out || undefined,
+        work_hours: data.work_hours ? parseFloat(data.work_hours) : undefined,
+        date: data.attendance_date
+      } as Attendance;
     }
-    return target as Attendance;
+    return target ? {
+      id: target.id,
+      profile_id: target.profile_id,
+      check_in: target.check_in,
+      check_out: target.check_out || undefined,
+      work_hours: target.work_hours ? parseFloat(target.work_hours) : undefined,
+      date: target.attendance_date
+    } as Attendance : undefined;
   }
 };
