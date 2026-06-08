@@ -315,7 +315,7 @@ export default function DashboardPage() {
         <header className="h-20 border-b border-slate-200/60 dark:border-slate-900 bg-white/40 dark:bg-slate-950/20 backdrop-blur-xl px-8 flex items-center justify-between z-10">
           <div>
             <h2 className="text-lg font-extrabold capitalize text-slate-900 dark:text-white">
-              {activeView === 'dashboard' ? 'Workspace Hub' : activeView.replace('_', ' ')}
+              {activeView === 'dashboard' ? 'Workspace Hub' : (activeView || '').replace('_', ' ')}
             </h2>
             <p className="text-xs text-slate-400 dark:text-slate-500">
               {activeView === 'dashboard' && 'Real-time telemetry, productivity heatmaps, and sprint completions for Hexacore.'}
@@ -401,7 +401,7 @@ export default function DashboardPage() {
                 <img src={currentUser.avatar_url} alt={currentUser.full_name} className="w-7 h-7 rounded-full object-cover border border-slate-200 dark:border-slate-800" />
                 <div className="text-left shrink-0 max-w-[120px]">
                   <p className="text-xs font-bold text-slate-900 dark:text-white truncate">{currentUser.full_name}</p>
-                  <p className="text-[9px] font-bold text-blue-500 uppercase tracking-wider">{currentUser.role.replace('_', ' ')}</p>
+                  <p className="text-[9px] font-bold text-blue-500 uppercase tracking-wider">{(currentUser?.role || '').replace('_', ' ')}</p>
                 </div>
                 <ChevronDown className="w-4 h-4 text-slate-400" />
               </button>
@@ -540,70 +540,116 @@ export default function DashboardPage() {
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 mb-6">Live enterprise feeds linked with Git triggers and classroom submissions.</p>
 
                 <div className="space-y-6">
-                  {/* Sarah Jenkins created high priority task */}
-                  <div className="flex items-start gap-4">
-                    <img src={profiles.find(p => p.role === 'super_admin')?.avatar_url} className="w-9 h-9 rounded-full object-cover mt-0.5 border" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        <span className="font-bold text-slate-900 dark:text-white">Sarah Jenkins</span> created high-priority task:
-                      </p>
-                      <button onClick={() => setActiveView('tasks')} className="text-xs font-bold text-blue-500 hover:underline mt-1 block">
-                        Migrate server endpoints to @google/genai SDK
-                      </button>
-                      <span className="text-[10px] text-slate-400 block mt-1">6/6/2026, 9:00:00 PM</span>
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded bg-blue-500/10 text-blue-500 font-bold text-[9px]">TASK</span>
-                  </div>
+             <div className="space-y-6">
 
-                  {/* David Chen submitted work */}
-                  <div className="flex items-start gap-4">
-                    <img src={profiles.find(p => p.id === 'user-david')?.avatar_url} className="w-9 h-9 rounded-full object-cover mt-0.5 border" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        <span className="font-bold text-slate-900 dark:text-white">David Chen</span> submitted work:
-                      </p>
-                      <button onClick={() => setActiveView('classroom')} className="text-xs font-bold text-blue-500 hover:underline mt-1 block">
-                        Advanced React 19 Forms hooks integration
-                      </button>
-                      <span className="text-[10px] text-slate-400 block mt-1">6/5/2026, 10:00:00 PM</span>
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded bg-emerald-500/10 text-emerald-500 font-bold text-[9px]">CLASSROOM</span>
-                  </div>
+  {tasks.slice(0, 3).map(task => {
+    const assignee = profiles.find(p => p.id === task.assignee_id);
 
-                  {/* Alex Rivera scheduled review */}
-                  <div className="flex items-start gap-4">
-                    <img src={profiles.find(p => p.id === 'user-alex')?.avatar_url} className="w-9 h-9 rounded-full object-cover mt-0.5 border" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        <span className="font-bold text-slate-900 dark:text-white">Alex Rivera</span> scheduled engineering review:
-                      </p>
-                      <button onClick={() => setActiveView('meetings')} className="text-xs font-bold text-blue-500 hover:underline mt-1 block">
-                        Architecture Review: AI Agent pipelines
-                      </button>
-                      <span className="text-[10px] text-slate-400 block mt-1">6/5/2026, 8:00:00 PM</span>
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded bg-purple-500/10 text-purple-500 font-bold text-[9px]">MEETING</span>
-                  </div>
+    return (
+      <div key={task.id} className="flex items-start gap-4">
+        <img
+          src={assignee?.avatar_url || '/default-avatar.png'}
+          className="w-9 h-9 rounded-full object-cover border"
+        />
 
-                  {/* Emily Watson pushed commit */}
-                  <div className="flex items-start gap-4">
-                    <img src={profiles.find(p => p.id === 'user-emily')?.avatar_url} className="w-9 h-9 rounded-full object-cover mt-0.5 border" />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-slate-600 dark:text-slate-400">
-                        <span className="font-bold text-slate-900 dark:text-white">Emily Watson</span> pushed commit <code className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono text-slate-600 dark:text-slate-300">a718b5b</code>:
-                      </p>
-                      <button onClick={() => setActiveView('github')} className="text-xs font-bold text-blue-500 hover:underline mt-1 block text-left">
-                        style: finalized glassmorphic navigation layouts
-                      </button>
-                      <span className="text-[10px] text-slate-400 block mt-1">6/6/2026, 8:10:00 PM</span>
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded bg-slate-500/10 text-slate-500 font-bold text-[9px]">GITHUB</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+        <div className="flex-1">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-bold text-slate-900 dark:text-white">
+              {assignee?.full_name || 'Unknown User'}
+            </span>
+            {' '}created task:
+          </p>
 
+          <button
+            onClick={() => setActiveView('tasks')}
+            className="text-xs font-bold text-blue-500 hover:underline mt-1 block"
+          >
+            {task.title}
+          </button>
+
+          <span className="text-[10px] text-slate-400 block mt-1">
+            {new Date(task.created_at).toLocaleString()}
+          </span>
+        </div>
+
+        <span className="px-2.5 py-0.5 rounded bg-blue-500/10 text-blue-500 font-bold text-[9px]">
+          TASK
+        </span>
+      </div>
+    );
+  })}
+
+  {meetings.slice(0, 3).map(meeting => {
+    const creator = profiles.find(p => p.id === meeting.created_by);
+
+    return (
+      <div key={meeting.id} className="flex items-start gap-4">
+        <img
+          src={creator?.avatar_url || '/default-avatar.png'}
+          className="w-9 h-9 rounded-full object-cover border"
+        />
+
+        <div className="flex-1">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-bold text-slate-900 dark:text-white">
+              {creator?.full_name || 'Unknown User'}
+            </span>
+            {' '}scheduled meeting:
+          </p>
+
+          <button
+            onClick={() => setActiveView('meetings')}
+            className="text-xs font-bold text-blue-500 hover:underline mt-1 block"
+          >
+            {meeting.title}
+          </button>
+
+          <span className="text-[10px] text-slate-400 block mt-1">
+            {new Date(meeting.start_time).toLocaleString()}
+          </span>
+        </div>
+
+        <span className="px-2.5 py-0.5 rounded bg-purple-500/10 text-purple-500 font-bold text-[9px]">
+          MEETING
+        </span>
+      </div>
+    );
+  })}
+
+  {commits.slice(0, 3).map(commit => (
+    <div key={commit.id} className="flex items-start gap-4">
+      <img
+        src={commit.author_avatar}
+        className="w-9 h-9 rounded-full object-cover border"
+      />
+
+      <div className="flex-1">
+        <p className="text-xs text-slate-600 dark:text-slate-400">
+          <span className="font-bold text-slate-900 dark:text-white">
+            {commit.author_name}
+          </span>
+          {' '}pushed commit
+          <code className="ml-2 px-1 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px]">
+            {commit.sha}
+          </code>
+        </p>
+
+        <p className="text-xs font-bold text-blue-500 mt-1">
+          {commit.message}
+        </p>
+
+        <span className="text-[10px] text-slate-400 block mt-1">
+          {new Date(commit.commit_date).toLocaleString()}
+        </span>
+      </div>
+
+      <span className="px-2.5 py-0.5 rounded bg-slate-500/10 text-slate-500 font-bold text-[9px]">
+        GITHUB
+      </span>
+    </div>
+  ))}
+
+</div>
           {/* VIEW: Sprint Task Board (Jira/ClickUp style Kanban) */}
           {activeView === 'tasks' && (
             <div className="space-y-6">
@@ -1247,7 +1293,7 @@ export default function DashboardPage() {
                   
                   <div className="flex gap-2 mt-4">
                     <span className="px-3 py-1 rounded-lg bg-blue-500/10 text-blue-500 text-[10px] font-bold uppercase tracking-wider">
-                      {currentUser.role.replace('_', ' ')}
+                      {(currentUser?.role || '').replace('_', ' ')}
                     </span>
                     <span className="px-3 py-1 rounded-lg bg-slate-500/10 text-slate-400 text-[10px] font-bold uppercase tracking-wider">
                       {currentUser.department}
